@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MusicBrainz: High Quality Country Flags
 // @namespace    https://github.com/Lotheric/metabrainz-userscripts/
-// @version      2026-09-23.1846
-// @description  Replaces MusicBrainz country flags with Wikimedia SVGs.
+// @version      2026-12-10.0857
+// @description  Replaces MusicBrainz country flags with Wikimedia SVGs. Shows historical flags based on date.
 // @downloadURL  https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_High_Quality_Country_Flags.user.js
 // @updateURL    https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_High_Quality_Country_Flags.user.js
 // @author       Lotheric
@@ -19,14 +19,29 @@
   'use strict';
 
   /**
+   * @typedef {Object} HistoricalFlag
+   * @property {string} before - ISO date string (YYYY-MM-DD). If the contextual date is before this date, use this flag.
+   * @property {string} url    - Wikimedia SVG URL for the historical flag.
+   */
+
+  /**
    * @typedef {Object} Country
    * @property {string} name
    * @property {string} uuid
    * @property {string} code
    * @property {string} url
+   * @property {HistoricalFlag[]} [historicalFlags] - Optional array of historical flags, sorted newest-first.
    */
 
-  /** Full country list (shortened comment here for brevity in the header) */
+  /** Full country list (shortened comment here for brevity in the header)
+   *  Each entry may include an optional `historicalFlags` array:
+   *    historicalFlags: [
+   *      { before: 'YYYY-MM-DD', url: 'https://...' },
+   *    ]
+   *  When the page's contextual date (release date, event date, etc.) is before
+   *  the `before` threshold, the historical flag URL is used instead of the
+   *  current one. Multiple entries are supported, sorted newest-first.
+   */
   const COUNTRIES = [
     { name: 'Afghanistan', uuid: 'aa95182f-df0a-3ad6-8bfb-4b63482cd276', code: 'AF', url: 'https://upload.wikimedia.org/wikipedia/commons/5/5c/Flag_of_the_Taliban.svg' },
     { name: 'Åland Islands', uuid: '3519cc6e-ae19-3d2c-9b9e-575a860ef8e1', code: 'AX', url: 'https://upload.wikimedia.org/wikipedia/commons/5/52/Flag_of_%C3%85land.svg' },
@@ -59,7 +74,17 @@
     { name: 'Bosnia and Herzegovina', uuid: 'f2b64f81-6d36-35b3-94b9-5ba53d693914', code: 'BA', url: 'https://upload.wikimedia.org/wikipedia/commons/b/bf/Flag_of_Bosnia_and_Herzegovina.svg' },
     { name: 'Bostwana', uuid: 'e5e11b08-d26d-341c-af28-69d3c26607f7', code: 'BW', url: 'https://upload.wikimedia.org/wikipedia/commons/f/fa/Flag_of_Botswana.svg' },
     { name: 'Bouvet Island', uuid: '3413ecd3-a1f0-3e21-a226-d9ff3ed480b7', code: 'BV', url: 'https://upload.wikimedia.org/wikipedia/commons/d/d9/Flag_of_Norway.svg' },
-    { name: 'Brazil', uuid: 'f45b47f8-5796-386e-b172-6c31b009a5d8', code: 'BR', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Brazil.svg' },
+    {
+      name: 'Brazil', uuid: 'f45b47f8-5796-386e-b172-6c31b009a5d8', code: 'BR', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Brazil.svg', historicalFlags: [
+        { before: '1992-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/2/2e/Flag_of_Brazil_%281968–1992%29.svg' },
+        { before: '1968-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/4/49/Flag_of_Brazil_%281960–1968%29.svg' },
+        { before: '1960-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/9/92/Flag_of_Brazil_%281889–1960%29.svg' },
+        { before: '1889-11-19', url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Flag_of_Brazil_%28November_1889%29.svg' },
+        { before: '1889-11-15', url: 'https://upload.wikimedia.org/wikipedia/commons/b/b1/Flag_of_Brazil_%281853-1889%29.svg' },
+        { before: '1853-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/a/a8/Flag_of_Brazil_%281822–1853%29.svg' },
+        { before: '1822-12-01', url: 'https://upload.wikimedia.org/wikipedia/commons/5/50/Flag_of_the_Kingdom_of_Brazil_%281822%29.svg' },
+      ]
+    },
     { name: 'British Indian Ocean Territory', uuid: '41c97db3-0719-363f-ad0b-79451e0f381b', code: 'IO', url: 'https://upload.wikimedia.org/wikipedia/commons/1/12/Flag_of_the_British_Indian_Ocean_Territory_2025.svg' },
     { name: 'British Virgin Islands', uuid: '8562c2e5-eabb-3fad-96f2-f536a93a2957', code: 'VG', url: 'https://upload.wikimedia.org/wikipedia/commons/4/42/Flag_of_the_British_Virgin_Islands.svg' },
     { name: 'Brunei', uuid: '5d1fe672-9c9a-3d58-a221-4b23e9274709', code: 'BN', url: 'https://upload.wikimedia.org/wikipedia/commons/9/9c/Flag_of_Brunei.svg' },
@@ -70,7 +95,12 @@
     { name: 'Cameroon', uuid: 'bf132644-e3ee-3bfc-9323-7f82824e4945', code: 'CM', url: 'https://upload.wikimedia.org/wikipedia/commons/4/4f/Flag_of_Cameroon.svg' },
     { name: 'Cape Verde', uuid: '41d328a3-01da-35c2-b26e-69c56d7121d1', code: 'CV', url: 'https://upload.wikimedia.org/wikipedia/commons/7/7a/Flag_of_Cape_Verde_%283-2%29.svg' },
     { name: 'Cayman Islands', uuid: '5dd25184-711c-3e6a-b089-572cd095f287', code: 'KY', url: 'https://upload.wikimedia.org/wikipedia/commons/0/0f/Flag_of_the_Cayman_Islands.svg' },
-    { name: 'Canada', uuid: '71bbafaa-e825-3e15-8ca9-017dcad1748b', code: 'CA', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Canada.svg' },
+    {
+      name: 'Canada', uuid: '71bbafaa-e825-3e15-8ca9-017dcad1748b', code: 'CA', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Canada.svg', historicalFlags: [
+        { before: '1965-02-15', url: 'https://upload.wikimedia.org/wikipedia/commons/e/e3/Flag_of_Canada_%281957–1965%29.svg' },
+        { before: '1957-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/6/6d/Flag_of_Canada_%281921–1957%29.svg' },
+      ]
+    },
     { name: 'Central African Republic', uuid: '863f49fc-16d0-3fa8-beae-242fc8ab114b', code: 'CF', url: 'https://upload.wikimedia.org/wikipedia/commons/6/6f/Flag_of_the_Central_African_Republic.svg' },
     { name: 'Chad', uuid: '6ce82d72-8123-3365-ab34-7b20581a34cf', code: 'TD', url: 'https://upload.wikimedia.org/wikipedia/commons/4/4b/Flag_of_Chad.svg' },
     { name: 'Chile', uuid: '82d5f4d6-aed4-3ff5-81d1-5363ac6e97a7', code: 'CL', url: 'https://upload.wikimedia.org/wikipedia/commons/7/78/Flag_of_Chile.svg' },
@@ -109,7 +139,13 @@
     { name: 'Federated States of Micronesia', uuid: 'aabae773-4997-37ba-950a-394c06847631', code: 'FM', url: 'https://upload.wikimedia.org/wikipedia/commons/e/e4/Flag_of_the_Federated_States_of_Micronesia.svg' },
     { name: 'Fiji', uuid: '031eba2b-79b5-3314-a14b-288407ad42ab', code: 'FJ', url: 'https://upload.wikimedia.org/wikipedia/commons/b/ba/Flag_of_Fiji.svg' },
     { name: 'Finland', uuid: '6a264f94-6ff1-30b1-9a81-41f7bfabd616', code: 'FI', url: 'https://upload.wikimedia.org/wikipedia/commons/b/bc/Flag_of_Finland.svg' },
-    { name: 'France', uuid: '08310658-51eb-3801-80de-5a0739207115', code: 'FR', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_France.svg' },
+    {
+      name: 'France', uuid: '08310658-51eb-3801-80de-5a0739207115', code: 'FR', url: 'https://upload.wikimedia.org/wikipedia/en/c/c3/Flag_of_France.svg', historicalFlags: [
+        { before: '2020-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/5/5b/Flag_of_France_%281974–2020%29.svg' },
+        { before: '1976-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/3/34/Flag_of_France_%281958–1976%29.svg' },
+        { before: '1958-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Drapeau_de_la_République_Française_utilisé_par_l%27Élysée_%282020-Présent%29.svg' },
+      ]
+    },
     { name: 'French Guiana', uuid: 'bc6f4b9a-3b76-33ca-bde3-2ae452afe66a', code: 'GF', url: 'https://upload.wikimedia.org/wikipedia/commons/2/29/Flag_of_French_Guiana.svg' },
     { name: 'French Polynesia', uuid: '8b681e01-6c95-3b24-ae60-5cdbcb1d7dce', code: 'PF', url: 'https://upload.wikimedia.org/wikipedia/commons/d/db/Flag_of_French_Polynesia.svg' },
     { name: 'French Southern Territories', uuid: '0be4bfaf-17e0-3c0f-9f46-ed9ccdbe86a6', code: 'TF', url: 'https://upload.wikimedia.org/wikipedia/commons/a/a7/Flag_of_the_French_Southern_and_Antarctic_Lands.svg' },
@@ -229,7 +265,11 @@
     { name: 'Sao Tome and Principe', uuid: 'dcb0e217-84cb-3772-b98f-a7a7a1dbe185', code: 'ST', url: 'https://upload.wikimedia.org/wikipedia/commons/0/0a/Flag_of_São_Tomé_and_Príncipe.svg' },
     { name: 'Saudi Arabia', uuid: '9705be0d-51fb-3990-8726-ec9f56c66ba0', code: 'SA', url: 'https://upload.wikimedia.org/wikipedia/commons/0/0d/Flag_of_Saudi_Arabia.svg' },
     { name: 'Senegal', uuid: '122bb81f-191e-3798-8be2-4b54ffd7ffa4', code: 'SN', url: 'https://upload.wikimedia.org/wikipedia/commons/f/fd/Flag_of_Senegal.svg' },
-    { name: 'Serbia', uuid: '424c1b50-57f8-34af-ab97-313e2ad40058', code: 'RS', url: 'https://upload.wikimedia.org/wikipedia/commons/f/ff/Flag_of_Serbia.svg' },
+    {
+      name: 'Serbia', uuid: '424c1b50-57f8-34af-ab97-313e2ad40058', code: 'RS', url: 'https://upload.wikimedia.org/wikipedia/commons/f/ff/Flag_of_Serbia.svg', historicalFlags: [
+        { before: '2010-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/0/00/Flag_of_Serbia_%282004–2010%29.svg' },
+      ]
+    },
     { name: 'Serbia and Montenegro', uuid: '5ebb5384-b92a-3ada-8c8a-363d5075fd44', code: 'CS', url: 'https://upload.wikimedia.org/wikipedia/commons/3/3e/Flag_of_Serbia_and_Montenegro_%281992–2006%29.svg' },
     { name: 'Seychelles', uuid: 'be43ea01-053a-3b23-b03d-2df8317a57ff', code: 'SC', url: 'https://upload.wikimedia.org/wikipedia/commons/f/fc/Flag_of_Seychelles.svg' },
     { name: 'Sierra Leone', uuid: '2b547f54-a97c-3481-9625-7ad9a670b1e6', code: 'SL', url: 'https://upload.wikimedia.org/wikipedia/commons/1/17/Flag_of_Sierra_Leone.svg' },
@@ -239,7 +279,14 @@
     { name: 'Slovenia', uuid: '5b0b6225-584c-3942-b69d-5efceb9989af', code: 'SI', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f0/Flag_of_Slovenia.svg' },
     { name: 'Solomon Islands', uuid: '7fe4001e-eda5-3b5b-bbd8-0f773e76d09c', code: 'SB', url: 'https://upload.wikimedia.org/wikipedia/commons/7/74/Flag_of_the_Solomon_Islands.svg' },
     { name: 'Somalia', uuid: 'd58b9eb1-c88d-3529-bb4c-b66c96b18c45', code: 'SO', url: 'https://upload.wikimedia.org/wikipedia/commons/a/a0/Flag_of_Somalia.svg' },
-    { name: 'South Africa', uuid: '98e3b2e5-7977-3315-bbff-4b3f885df43f', code: 'ZA', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_South_Africa.svg' },
+    {
+      name: 'South Africa', uuid: '98e3b2e5-7977-3315-bbff-4b3f885df43f', code: 'ZA', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_South_Africa.svg', historicalFlags: [
+        { before: '1994-04-27', url: 'https://upload.wikimedia.org/wikipedia/commons/5/52/Flag_of_South_Africa_%281928–1994%2C_bright_colors%29.svg' },
+        { before: '1982-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/a/a6/Flag_of_South_Africa_%281928–1994%2C_dark_colors%29.svg' },
+        { before: '1928-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Ensign_of_South_Africa_%281912–1951%29.svg' },
+        { before: '1912-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/7/7a/Red_Ensign_of_South_Africa_%281910–1912%29.svg' },
+      ]
+    },
     { name: 'South Georgia and the South Sandwich Islands', uuid: '38ce2215-162b-3f3c-af41-34800017e1d8', code: 'GS', url: 'https://upload.wikimedia.org/wikipedia/commons/e/ed/Flag_of_South_Georgia_and_the_South_Sandwich_Islands.svg' },
     { name: 'South Korea', uuid: 'b9f7d640-46e8-313e-b158-ded6d18593b3', code: 'KR', url: 'https://upload.wikimedia.org/wikipedia/commons/0/09/Flag_of_South_Korea.svg' },
     { name: 'South Sudan', uuid: 'd500d5dc-e4b0-30cb-92bc-1bc79ac2f5b4', code: 'SS', url: 'https://upload.wikimedia.org/wikipedia/commons/7/7a/Flag_of_South_Sudan.svg' },
@@ -270,7 +317,35 @@
     { name: 'Ukraine', uuid: '904768d0-61ca-3c40-93ac-93adc36fef4b', code: 'UA', url: 'https://upload.wikimedia.org/wikipedia/commons/4/49/Flag_of_Ukraine.svg' },
     { name: 'United Arab Emirates', uuid: 'fe40c648-ba74-3e17-b768-58181d5ee563', code: 'AE', url: 'https://upload.wikimedia.org/wikipedia/commons/c/cb/Flag_of_the_United_Arab_Emirates.svg' },
     { name: 'United Kingdom', uuid: '8a754a16-0027-3a29-b6d7-2b40ea0481ed', code: 'GB', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_the_United_Kingdom.svg' },
-    { name: 'United States', uuid: '489ce91b-6658-3307-9877-795b68554c98', code: 'US', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_the_United_States.svg' },
+    {
+      name: 'United States', uuid: '489ce91b-6658-3307-9877-795b68554c98', code: 'US', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_the_United_States.svg', historicalFlags: [
+        { before: '1960-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f9/Flag_of_the_United_States_%281959–1960%29.svg' },
+        { before: '1959-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f5/Flag_of_the_United_States_%281912-1959%29.svg' },
+        { before: '1912-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/c/c2/Flag_of_the_United_States_%281908–1912%29.svg' },
+        { before: '1908-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/d/d5/Flag_of_the_United_States_%281896–1908%29.svg' },
+        { before: '1896-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/1/11/Flag_of_the_United_States_%281891–1896%29.svg' },
+        { before: '1891-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/a/ae/Flag_of_the_United_States_%281890–1891%29.svg' },
+        { before: '1890-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/8/80/Flag_of_the_United_States_%281877–1890%29.svg' },
+        { before: '1877-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f3/Flag_of_the_United_States_%281867–1877%29.svg' },
+        { before: '1867-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/d/d2/Flag_of_the_United_States_%281865–1867%29.svg' },
+        { before: '1865-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Flag_of_the_United_States_%281863–1865%29.svg' },
+        { before: '1863-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/3/38/Flag_of_the_United_States_%281861–1863%29.svg' },
+        { before: '1861-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/6/6c/Flag_of_the_United_States_%281859–1861%29.svg' },
+        { before: '1859-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/7/7c/Flag_of_the_United_States_%281858–1859%29.svg' },
+        { before: '1858-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/7/7c/Flag_of_the_United_States_%281851–1858%29.svg' },
+        { before: '1851-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/4/41/Flag_of_the_United_States_%281848–1851%29.svg' },
+        { before: '1848-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/5/50/Flag_of_the_United_States_%281847–1848%29.svg' },
+        { before: '1847-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/f/fd/Flag_of_the_United_States_%281846–1847%29.svg' },
+        { before: '1846-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/9/9b/Flag_of_the_United_States_%281845–1846%29.svg' },
+        { before: '1845-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/d/de/Flag_of_the_United_States_%281837–1845%29.svg' },
+        { before: '1837-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/2/26/Flag_of_the_United_States_%281836–1837%29.svg' },
+        { before: '1836-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/4/4d/Flag_of_the_United_States_%281822–1836%29.svg' },
+        { before: '1822-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/6/6b/Flag_of_the_United_States_%281820–1822%29.svg' },
+        { before: '1820-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/d/d0/Flag_of_the_United_States_%281819–1820%29.svg' },
+        { before: '1819-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/a/a3/Flag_of_the_United_States_%281818–1819%29.svg' },
+        { before: '1818-01-01', url: 'https://upload.wikimedia.org/wikipedia/commons/d/d5/Flag_of_the_United_States_%281795–1818%29.svg' },
+      ]
+    },
     { name: 'United States Minor Outlying Islands', uuid: '4e8596fe-cbee-34ce-8b35-1f3c9bc094d6', code: 'UM', url: 'https://upload.wikimedia.org/wikipedia/commons/9/96/Flag_of_the_United_States_%28DDD-F-416E_specifications%29.svg' },
     { name: 'Uruguay', uuid: 'ea88d395-87c9-3c47-b49a-114cad41fd39', code: 'UY', url: 'https://upload.wikimedia.org/wikipedia/commons/f/fe/Flag_of_Uruguay.svg' },
     { name: 'U.S. Virgin Islands', uuid: 'f33958ac-4198-3ce8-a751-1c44d9b4063a', code: 'VI', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f8/Flag_of_the_United_States_Virgin_Islands.svg' },
@@ -290,6 +365,280 @@
 
   const flagDataMap = new Map();
   const uuidToCodeMap = new Map();
+  /** @type {Map<string, HistoricalFlag[]>} */
+  const historicalFlagsMap = new Map();
+
+  /**
+   * Extract the most relevant date from the current MusicBrainz page.
+   * Looks for release dates, event dates, etc.
+   * Returns a Date object or null if no date is found.
+   * The result is cached per page URL.
+   */
+  let _cachedPageDate = undefined;
+  let _cachedPageDateUrl = '';
+  function getPageDate() {
+    // Return cached result if same page
+    if (_cachedPageDateUrl === location.href && _cachedPageDate !== undefined) {
+      return _cachedPageDate;
+    }
+    _cachedPageDateUrl = location.href;
+    _cachedPageDate = null;
+
+    try {
+      const path = location.pathname;
+      const isReleasePage = /^\/release\/[0-9a-f-]{36}/i.test(path);
+      const isEventPage = /^\/event\/[0-9a-f-]{36}/i.test(path);
+
+      if (!isReleasePage && !isEventPage) {
+        return _cachedPageDate;
+      }
+
+      if (isReleasePage) {
+        // 1. Release page: look for the release date in the sidebar properties or release events
+        const releaseDateDd = document.querySelector('#sidebar dl.properties dd.release-date, dl.properties dd.release-date');
+        if (releaseDateDd) {
+          const parsed = parseMBDate(releaseDateDd.textContent.trim());
+          if (parsed) { _cachedPageDate = parsed; return _cachedPageDate; }
+        }
+
+        const releaseEventDate = document.querySelector('#sidebar .release-events .date, .release-events td.date, .release-information .date');
+        if (releaseEventDate) {
+          const parsed = parseMBDate(releaseEventDate.textContent.trim());
+          if (parsed) { _cachedPageDate = parsed; return _cachedPageDate; }
+        }
+      }
+
+      if (isEventPage) {
+        // 2. Event page: look for event begin date
+        const eventDate = document.querySelector('#sidebar dl.properties dd.begin-date, dl.properties dd.begin-date');
+        if (eventDate) {
+          const parsed = parseMBDate(eventDate.textContent.trim());
+          if (parsed) { _cachedPageDate = parsed; return _cachedPageDate; }
+        }
+      }
+    } catch (e) {
+      // swallow
+    }
+
+    return _cachedPageDate;
+  }
+
+  /**
+   * Try to extract a date near a specific flag element in the DOM.
+   * This handles per-row dates in tables (e.g. release event lists where
+   * different countries have different release dates).
+   * Falls back to the global page date.
+   * @param {Element} el - The flag element being processed.
+   * @returns {Date|null}
+   */
+  function getDateForElement(el) {
+    try {
+      // Never apply historical dates to an area page's main heading flag
+      if (el.closest('.areaheader')) {
+        return null;
+      }
+
+      // Check if the flag is inside a sidebar property (e.g. Founded in / Born in / Dissolved in / Died in)
+      const dd = el.closest('dd');
+      if (dd) {
+        const dl = dd.closest('dl.properties, dl');
+        if (dl) {
+          const prevDt = dd.previousElementSibling && dd.previousElementSibling.tagName === 'DT'
+            ? dd.previousElementSibling.textContent.trim()
+            : '';
+          const isBeginArea = dd.classList.contains('begin_area') || dd.classList.contains('begin-area') ||
+            /^(Founded in|Born in|Begin area)/i.test(prevDt);
+          if (isBeginArea) {
+            const beginDateEl = dl.querySelector('dd.begin-date, .begin-date');
+            if (beginDateEl) {
+              const parsed = parseMBDate(beginDateEl.textContent.trim());
+              if (parsed) return parsed;
+            }
+          }
+
+          const isEndArea = dd.classList.contains('end_area') || dd.classList.contains('end-area') ||
+            /^(Dissolved in|Died in|End area)/i.test(prevDt);
+          if (isEndArea) {
+            const endDateEl = dl.querySelector('dd.end-date, .end-date');
+            if (endDateEl) {
+              const parsed = parseMBDate(endDateEl.textContent.trim());
+              if (parsed) return parsed;
+            }
+          }
+        }
+      }
+
+      // Check if the flag is inside a release-event block or list item with its own date
+      const releaseEvent = el.closest('.release-event, .release-events li, li');
+      if (releaseEvent) {
+        const dateEl = releaseEvent.querySelector('.date, .release-date');
+        if (dateEl) {
+          const parsed = parseMBDate(dateEl.textContent.trim());
+          if (parsed) return parsed;
+        }
+        const releaseText = releaseEvent.innerText || releaseEvent.textContent || '';
+        const textDateMatch = releaseText.match(/\b(\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?)\b/);
+        if (textDateMatch) {
+          const parsed = parseMBDate(textDateMatch[1]);
+          if (parsed) return parsed;
+        }
+      }
+
+      // Check if the flag is inside a table cell that itself contains a date (e.g. Country/Date column)
+      const cell = el.closest('td');
+      if (cell) {
+        const dateInCell = cell.querySelector('.date, .release-date, .begin-date');
+        if (dateInCell) {
+          const parsed = parseMBDate(dateInCell.textContent.trim());
+          if (parsed) return parsed;
+        }
+        const cellText = cell.innerText || cell.textContent || '';
+        const cellDateMatch = cellText.match(/\b(\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?)\b/);
+        if (cellDateMatch) {
+          const parsed = parseMBDate(cellDateMatch[1]);
+          if (parsed) return parsed;
+        }
+      }
+
+      // Check if the flag is inside a table row with its own date cell
+      const row = el.closest('tr');
+      if (row) {
+        // Check column header when inside a standard data table (e.g. Artists/Series/Labels table)
+        if (cell) {
+          const table = row.closest('table');
+          const headerRow = table && table.querySelector('thead tr');
+          if (headerRow) {
+            const headers = Array.from(headerRow.children);
+            const rowCells = Array.from(row.children);
+            const colIndex = rowCells.indexOf(cell);
+            const colHeader = colIndex >= 0 && headers[colIndex]
+              ? headers[colIndex].textContent.trim()
+              : '';
+
+            // "Area" column represents the entity's general/current area, not Begin/End dates
+            if (/^Area$/i.test(colHeader)) {
+              return null;
+            }
+
+            // Pair "Begin area" with "Begin" and "End area" with "End"
+            if (/^Begin area$/i.test(colHeader) || /^End area$/i.test(colHeader)) {
+              const targetDateHeader = /^Begin area$/i.test(colHeader)
+                ? /^(Begin|Begin date|Born|Founded)$/i
+                : /^(End|End date|Died|Dissolved)$/i;
+              const dateIdx = headers.findIndex(h => targetDateHeader.test(h.textContent.trim()));
+              if (dateIdx >= 0 && rowCells[dateIdx]) {
+                const parsed = parseMBDate(rowCells[dateIdx].textContent.trim());
+                if (parsed) return parsed;
+              }
+              return null;
+            }
+          }
+        }
+
+        const dateCell = row.querySelector('td.date, td.release-date, .date, .begin-date');
+        if (dateCell) {
+          const parsed = parseMBDate(dateCell.textContent.trim());
+          if (parsed) return parsed;
+        }
+        // Fallback for tables without a .date class on the date column (e.g. Events table)
+        const cells = row.querySelectorAll('td');
+        for (const td of cells) {
+          if (td.querySelector('a, input')) continue;
+          const parsed = parseMBDate(td.textContent.trim());
+          if (parsed) return parsed;
+        }
+
+        // Check if this is an edit details table (e.g. /edit/<id>) where Country/Area and Date are in sibling rows
+        const detailsTable = row.closest('table.details, .edit-details table');
+        if (detailsTable) {
+          const th = row.querySelector('th');
+          const label = th ? th.textContent.trim() : '';
+          let dateLabelPattern = /^(Date|Release date):?$/i;
+          if (/^(Begin area|Born in|Founded in):?$/i.test(label)) {
+            dateLabelPattern = /^(Begin date|Born|Founded):?$/i;
+          } else if (/^(End area|Died in|Dissolved in):?$/i.test(label)) {
+            dateLabelPattern = /^(End date|Died|Dissolved):?$/i;
+          } else if (/^(Country|Location|Place):?$/i.test(label)) {
+            dateLabelPattern = /^(Date|Release date|Begin date):?$/i;
+          }
+
+          const isOld = !!(cell && cell.classList.contains('old'));
+          const isNew = !!(cell && cell.classList.contains('new'));
+
+          for (const siblingRow of detailsTable.querySelectorAll('tr')) {
+            const sibTh = siblingRow.querySelector('th');
+            if (!sibTh || !dateLabelPattern.test(sibTh.textContent.trim())) continue;
+            const targetTd = (isOld && siblingRow.querySelector('td.old')) ||
+              (isNew && siblingRow.querySelector('td.new')) ||
+              siblingRow.querySelector('td');
+            if (targetTd) {
+              const parsed = parseMBDate(targetTd.textContent.trim());
+              if (parsed) return parsed;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // swallow
+    }
+
+    // Fall back to the global page date
+    return getPageDate();
+  }
+
+  /**
+   * Parse a MusicBrainz-style date string.
+   * Supports: "YYYY-MM-DD", "YYYY-MM", "YYYY", "DD MMMM YYYY", etc.
+   * @param {string} str
+   * @returns {Date|null}
+   */
+  function parseMBDate(str) {
+    if (!str) return null;
+    // ISO-ish: 2024-01-15, 2024-01, 2024 (may be followed by e.g. " (63 years ago)", " Mon", or " – 2024-01-16")
+    const isoMatch = str.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=\s|–|—|$)/);
+    if (isoMatch) {
+      const y = parseInt(isoMatch[1], 10);
+      const m = isoMatch[2] ? parseInt(isoMatch[2], 10) - 1 : 0;
+      const d = isoMatch[3] ? parseInt(isoMatch[3], 10) : 1;
+      if (y >= 1000 && y <= 9999) return new Date(y, m, d);
+    }
+    // Try native Date parsing as a last resort
+    const native = new Date(str);
+    if (!isNaN(native.getTime()) && native.getFullYear() >= 1000) return native;
+    return null;
+  }
+
+  /**
+   * Resolve the correct flag URL for a country code, taking into account
+   * the contextual date. If the date is before a historical flag's threshold,
+   * return the historical flag URL instead of the current one.
+   * @param {string} code - Country code (e.g. 'CA')
+   * @param {Date|null} date - The contextual date
+   * @returns {string} - The flag URL to use
+   */
+  function resolveFlagUrl(code, date) {
+    const currentUrl = flagDataMap.get(code);
+    if (!currentUrl) return '';
+
+    if (!date) return currentUrl;
+
+    const historical = historicalFlagsMap.get(code);
+    if (!historical || historical.length === 0) return currentUrl;
+
+    // historicalFlags are sorted newest-first (e.g. 1965, 1957, 1921).
+    // We want the most specific (oldest) match: keep iterating and
+    // remember the last entry whose threshold is still after our date.
+    let matched = null;
+    for (const hf of historical) {
+      const threshold = parseMBDate(hf.before);
+      if (threshold && date < threshold) {
+        matched = hf.url;
+      }
+    }
+    if (matched) return matched;
+
+    return currentUrl;
+  }
 
   // Narrow skip: only tab-related containers that caused the extra icon previously
   function shouldSkipElement(el) {
@@ -395,6 +744,9 @@
       COUNTRIES.forEach(c => {
         flagDataMap.set(c.code, c.url);
         uuidToCodeMap.set(c.uuid.toLowerCase(), c.code);
+        if (c.historicalFlags && c.historicalFlags.length > 0) {
+          historicalFlagsMap.set(c.code, c.historicalFlags);
+        }
       });
     }
   }
@@ -500,32 +852,41 @@
 
   // applyHQToElement(el, code, markOnSuccess)
   function applyHQToElement(el, code, markOnSuccess) {
-    const url = flagDataMap.get(code);
-    if (!url) return;
+    const baseUrl = flagDataMap.get(code);
+    if (!baseUrl) return;
     if (shouldSkipElement(el)) return;
+
+    // Resolve historical flag based on contextual date
+    const contextDate = getDateForElement(el);
+    const url = resolveFlagUrl(code, contextDate);
 
     if (url.startsWith('data:')) {
       _doApplyHQ(el, code, url, markOnSuccess);
     } else {
-      if (!pendingPromises.has(code)) {
-        const p = getCachedFlagDB(code, url).then(cached => {
+      // Use a distinct cache key for historical flags (code + url hash)
+      const isHistorical = (url !== baseUrl);
+      const cacheKey = isHistorical ? code + ':' + url.slice(-40) : code;
+      try { el.dataset.hqCacheKey = cacheKey; } catch (e) { }
+
+      if (!pendingPromises.has(cacheKey)) {
+        const p = getCachedFlagDB(cacheKey, url).then(cached => {
           if (cached) {
-            flagDataMap.set(code, cached);
             return cached;
           }
-          const country = COUNTRIES.find(c => c.code === code);
-          if (country) {
-            fetchAndCache(country, (newData) => {
+          // Fetch the flag (historical or current)
+          const fetchTarget = { code: cacheKey, url: url };
+          fetchAndCache(fetchTarget, (newData) => {
+            if (!isHistorical) {
               flagDataMap.set(code, newData);
-              updateAllProcessedFlagsForCode(code);
-            });
-          }
+            }
+            updateAllProcessedFlagsForCode(code, cacheKey, newData);
+          });
           return url;
         });
-        pendingPromises.set(code, p);
+        pendingPromises.set(cacheKey, p);
       }
 
-      pendingPromises.get(code).then(finalUrl => {
+      pendingPromises.get(cacheKey).then(finalUrl => {
         if (el.dataset.hqProcessed === 'true') return;
         _doApplyHQ(el, code, finalUrl, markOnSuccess);
       });
@@ -633,11 +994,12 @@
     }
   }
 
-  function updateAllProcessedFlagsForCode(code) {
-    const url = flagDataMap.get(code);
+  function updateAllProcessedFlagsForCode(code, cacheKey, newUrl) {
+    const url = newUrl || flagDataMap.get(code);
     if (!url) return;
     document.querySelectorAll(`[data-hq-processed="true"][data-hq-code="${code}"]`).forEach(el => {
       if (shouldSkipElement(el)) return;
+      if (cacheKey && el.dataset && el.dataset.hqCacheKey && el.dataset.hqCacheKey !== cacheKey) return;
       if (el.tagName === 'IMG') {
         try { el.src = url; } catch (e) { }
         return;
@@ -771,6 +1133,9 @@
 
     // Observe DOM with small throttle
     const observer = new MutationObserver(() => {
+      // Invalidate page date cache on DOM changes (SPA navigation)
+      _cachedPageDate = undefined;
+
       if (observer._scheduled) return;
       observer._scheduled = setTimeout(() => {
         try { processFlags(); } catch (e) { }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBrainz: Right Side Flags Everywhere
 // @namespace    https://github.com/Lotheric/metabrainz-userscripts/
-// @version      2026-12-10.1626
+// @version      2026-12-30.1403
 // @description  Replaces MusicBrainz country/region flags with Wikimedia SVGs on the right side keeping aspect ratio. Supports historical flags based on dates.
 // @downloadURL  https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_Right_Side_Flags_Everywhere.user.js
 // @updateURL    https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_Right_Side_Flags_Everywhere.user.js
@@ -2981,6 +2981,36 @@
   }
 
   /**
+   * Read an element's text content inserting newlines for <br> and block boundaries,
+   * without using innerText (which forces synchronous layout/reflow).
+   * @param {Element} el
+   * @returns {string}
+   */
+  function getTextWithBreaks(el) {
+    let out = '';
+    const walk = (node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        const type = child.nodeType;
+        if (type === 3) {
+          out += child.nodeValue || '';
+        } else if (type === 1) {
+          const tag = child.tagName;
+          if (tag === 'BR') {
+            out += '\n';
+          } else {
+            const isBlock = tag === 'DIV' || tag === 'P' || tag === 'LI' || tag === 'TR' || tag === 'TD' || tag === 'TH';
+            if (isBlock && out && out[out.length - 1] !== '\n') out += '\n';
+            walk(child);
+            if (isBlock && out && out[out.length - 1] !== '\n') out += '\n';
+          }
+        }
+      }
+    };
+    walk(el);
+    return out;
+  }
+
+  /**
    * Try to extract a contextual date near a specific flag or area-link element in the DOM.
    * Falls back to the global page date where applicable.
    * @param {Element} el
@@ -3031,7 +3061,7 @@
           const parsed = parseMBDate(dateEl.textContent.trim());
           if (parsed) return parsed;
         }
-        const releaseText = releaseEvent.innerText || releaseEvent.textContent || '';
+        const releaseText = getTextWithBreaks(releaseEvent);
         const textDateMatch = releaseText.match(/\b(\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?)\b/);
         if (textDateMatch) {
           const parsed = parseMBDate(textDateMatch[1]);
@@ -3047,7 +3077,7 @@
           const parsed = parseMBDate(dateInCell.textContent.trim());
           if (parsed) return parsed;
         }
-        const cellText = cell.innerText || cell.textContent || '';
+        const cellText = getTextWithBreaks(cell);
         const cellDateMatch = cellText.match(/\b(\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?)\b/);
         if (cellDateMatch) {
           const parsed = parseMBDate(cellDateMatch[1]);
@@ -3095,11 +3125,11 @@
           const parsed = parseMBDate(dateCell.textContent.trim());
           if (parsed) return parsed;
         }
-        // Fallback for tables without a .date class on the date column (e.g. Events table)
+        // Fallback for tables without a .date class on the date column (e.g. Events table or split Date columns)
         const cells = row.querySelectorAll('td');
         for (const td of cells) {
           if (td.querySelector('a, input')) continue;
-          const parsed = parseMBDate(td.textContent.trim());
+          const parsed = parseMBDate(getTextWithBreaks(td).trim());
           if (parsed) return parsed;
         }
 
@@ -3296,7 +3326,7 @@
     if (!baseUrl) return;
     if (shouldSkipElement(el)) return;
 
-    const contextDate = getDateForElement(el);
+    const contextDate = historicalFlagsMap.has(code) ? getDateForElement(el) : null;
     const targetUrl = resolveFlagUrl(code, contextDate) || baseUrl;
     const cacheKey = getCacheKey(code, targetUrl);
     try { el.dataset.hqCacheKey = cacheKey; } catch (e) { }
@@ -3362,40 +3392,11 @@
       return;
     }
 
-    // Check for background-image reserved area
-    let computedBg = null;
-    try { computedBg = window.getComputedStyle(el).backgroundImage; } catch (e) { computedBg = null; }
-    const hasBg = computedBg && computedBg !== 'none' && computedBg !== 'initial';
-
-    if (hasBg) {
-      // remove legacy spacing/background before inserting to avoid gap
-      removeLegacySpacingIfNeeded(el);
-      const img = createFlagImgElement(code, url);
-      try {
-        el.appendChild(img);
-
-        // mark only after successful insertion
-        markProcessed(img);
-        markProcessed(el);
-      } catch (e) {
-        // fallback: insert adjacent
-        try {
-          el.parentNode && el.parentNode.insertBefore(img, el.nextSibling);
-          markProcessed(img);
-          markProcessed(el);
-        } catch (e2) {
-          // failed to insert - do not mark processed
-        }
-      }
-      return;
-    }
-
-    // Default: insert inline <img> at start and mark after success
+    // Remove legacy spacing/background and append inline <img> (no getComputedStyle needed)
     removeLegacySpacingIfNeeded(el);
     const img = createFlagImgElement(code, url);
     try {
       el.appendChild(img);
-
       markProcessed(img);
       markProcessed(el);
     } catch (e) {
@@ -3798,7 +3799,7 @@
 
       const uuidMatch = link.href.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       const match = uuidMatch ? uuidFlagMap.get(uuidMatch[0].toLowerCase()) : undefined;
-      const contextDate = match ? getDateForElement(link) : null;
+      const contextDate = (match && historicalFlagsMap.has(match.code)) ? getDateForElement(link) : null;
 
       let instanceId = null;
       if (match) {
@@ -4072,7 +4073,11 @@
 
   function refreshHistoricalFlags() {
     try {
-      document.querySelectorAll('a[href*="/area/"][data-hq-code]').forEach(link => {
+      const historicalCodes = Array.from(historicalFlagsMap.keys());
+      if (historicalCodes.length === 0) return;
+
+      const areaLinkSelector = historicalCodes.map(c => `a[href*="/area/"][data-hq-code="${c}"]`).join(',');
+      document.querySelectorAll(areaLinkSelector).forEach(link => {
         const code = link.dataset.hqCode;
         if (!code || !historicalFlagsMap.has(code)) return;
 
@@ -4101,7 +4106,8 @@
         }
       });
 
-      document.querySelectorAll('[data-hq-processed="true"][data-hq-code]').forEach(el => {
+      const processedSelector = historicalCodes.map(c => `[data-hq-processed="true"][data-hq-code="${c}"]`).join(',');
+      document.querySelectorAll(processedSelector).forEach(el => {
         const code = el.dataset.hqCode;
         if (!code || !historicalFlagsMap.has(code)) return;
         if (el.querySelector && el.querySelector('a[href*="/area/"]')) return;
@@ -4172,6 +4178,7 @@
             insertFlags();
             cleanupOrphanedFlags();
             refreshHistoricalFlags();
+            observer.takeRecords();
           } catch (e) { console.error('MBHQ: MutationObserver callback failed', e); }
         }, 100); // Debounce by 100ms
       });

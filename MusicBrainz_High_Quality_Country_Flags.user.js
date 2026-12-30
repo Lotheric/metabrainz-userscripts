@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBrainz: High Quality Country Flags
 // @namespace    https://github.com/Lotheric/metabrainz-userscripts/
-// @version      2026-12-10.0857
+// @version      2026-12-30.1403
 // @description  Replaces MusicBrainz country flags with Wikimedia SVGs. Shows historical flags based on date.
 // @downloadURL  https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_High_Quality_Country_Flags.user.js
 // @updateURL    https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_High_Quality_Country_Flags.user.js
@@ -424,6 +424,36 @@
   }
 
   /**
+   * Read an element's text content inserting newlines for <br> and block boundaries,
+   * without using innerText (which forces synchronous layout/reflow).
+   * @param {Element} el
+   * @returns {string}
+   */
+  function getTextWithBreaks(el) {
+    let out = '';
+    const walk = (node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        const type = child.nodeType;
+        if (type === 3) {
+          out += child.nodeValue || '';
+        } else if (type === 1) {
+          const tag = child.tagName;
+          if (tag === 'BR') {
+            out += '\n';
+          } else {
+            const isBlock = tag === 'DIV' || tag === 'P' || tag === 'LI' || tag === 'TR' || tag === 'TD' || tag === 'TH';
+            if (isBlock && out && out[out.length - 1] !== '\n') out += '\n';
+            walk(child);
+            if (isBlock && out && out[out.length - 1] !== '\n') out += '\n';
+          }
+        }
+      }
+    };
+    walk(el);
+    return out;
+  }
+
+  /**
    * Try to extract a date near a specific flag element in the DOM.
    * This handles per-row dates in tables (e.g. release event lists where
    * different countries have different release dates).
@@ -476,7 +506,7 @@
           const parsed = parseMBDate(dateEl.textContent.trim());
           if (parsed) return parsed;
         }
-        const releaseText = releaseEvent.innerText || releaseEvent.textContent || '';
+        const releaseText = getTextWithBreaks(releaseEvent);
         const textDateMatch = releaseText.match(/\b(\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?)\b/);
         if (textDateMatch) {
           const parsed = parseMBDate(textDateMatch[1]);
@@ -492,7 +522,7 @@
           const parsed = parseMBDate(dateInCell.textContent.trim());
           if (parsed) return parsed;
         }
-        const cellText = cell.innerText || cell.textContent || '';
+        const cellText = getTextWithBreaks(cell);
         const cellDateMatch = cellText.match(/\b(\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?)\b/);
         if (cellDateMatch) {
           const parsed = parseMBDate(cellDateMatch[1]);
@@ -540,11 +570,11 @@
           const parsed = parseMBDate(dateCell.textContent.trim());
           if (parsed) return parsed;
         }
-        // Fallback for tables without a .date class on the date column (e.g. Events table)
+        // Fallback for tables without a .date class on the date column (e.g. Events table or split Date columns)
         const cells = row.querySelectorAll('td');
         for (const td of cells) {
           if (td.querySelector('a, input')) continue;
-          const parsed = parseMBDate(td.textContent.trim());
+          const parsed = parseMBDate(getTextWithBreaks(td).trim());
           if (parsed) return parsed;
         }
 
@@ -856,8 +886,8 @@
     if (!baseUrl) return;
     if (shouldSkipElement(el)) return;
 
-    // Resolve historical flag based on contextual date
-    const contextDate = getDateForElement(el);
+    // Resolve historical flag based on contextual date (only look up dates for codes with historical flags)
+    const contextDate = historicalFlagsMap.has(code) ? getDateForElement(el) : null;
     const url = resolveFlagUrl(code, contextDate);
 
     if (url.startsWith('data:')) {
@@ -941,30 +971,29 @@
       return;
     }
 
-    // Check for background-image reserved area
-    let computedBg = null;
-    try { computedBg = window.getComputedStyle(el).backgroundImage; } catch (e) { computedBg = null; }
-    const hasBg = computedBg && computedBg !== 'none' && computedBg !== 'initial';
+    // Only check background-image for <a> elements (where placement differs inside vs before)
+    if (el.tagName === 'A') {
+      let computedBg = null;
+      try { computedBg = window.getComputedStyle(el).backgroundImage; } catch (e) { computedBg = null; }
+      const hasBg = computedBg && computedBg !== 'none' && computedBg !== 'initial';
 
-    if (hasBg) {
-      // remove legacy spacing/background before inserting to avoid gap
       removeLegacySpacingIfNeeded(el);
       const img = createFlagImgElement(code, url);
-      try {
-        if (el.firstChild) el.insertBefore(img, el.firstChild);
-        else el.appendChild(img);
-        // mark only after successful insertion
-        markProcessed(img);
-        markProcessed(el);
-      } catch (e) {
-        // fallback: insert adjacent
+      if (hasBg) {
         try {
-          el.parentNode && el.parentNode.insertBefore(img, el);
+          if (el.firstChild) el.insertBefore(img, el.firstChild);
+          else el.appendChild(img);
           markProcessed(img);
           markProcessed(el);
-        } catch (e2) {
-          // failed to insert - do not mark processed
+        } catch (e) {
+          try { el.parentNode && el.parentNode.insertBefore(img, el); markProcessed(img); markProcessed(el); } catch (e2) { }
         }
+      } else {
+        try {
+          if (el.parentNode) el.parentNode.insertBefore(img, el);
+          markProcessed(img);
+          markProcessed(el);
+        } catch (e) { }
       }
       return;
     }
@@ -972,18 +1001,6 @@
     // Default: insert inline <img> at start and mark after success
     removeLegacySpacingIfNeeded(el);
     const img = createFlagImgElement(code, url);
-
-    if (el.tagName === 'A') {
-      try {
-        if (el.parentNode) {
-          el.parentNode.insertBefore(img, el);
-        }
-        markProcessed(img);
-        markProcessed(el);
-      } catch (e) { }
-      return;
-    }
-
     try {
       if (el.firstChild) el.insertBefore(img, el.firstChild);
       else el.appendChild(img);
@@ -1139,6 +1156,7 @@
       if (observer._scheduled) return;
       observer._scheduled = setTimeout(() => {
         try { processFlags(); } catch (e) { }
+        try { observer.takeRecords(); } catch (e) { }
         clearTimeout(observer._scheduled);
         observer._scheduled = null;
       }, 120);

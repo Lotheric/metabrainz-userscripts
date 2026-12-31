@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBrainz: Right Side Flags Everywhere
 // @namespace    https://github.com/Lotheric/metabrainz-userscripts/
-// @version      2026-12-30.1403
+// @version      2026-12-31.1127
 // @description  Replaces MusicBrainz country/region flags with Wikimedia SVGs on the right side keeping aspect ratio. Supports historical flags based on dates.
 // @downloadURL  https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_Right_Side_Flags_Everywhere.user.js
 // @updateURL    https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_Right_Side_Flags_Everywhere.user.js
@@ -3204,10 +3204,10 @@
     const historical = historicalFlagsMap.get(code);
     if (!historical || historical.length === 0) return baseUrl;
 
+    const time = date.getTime();
     let matched = null;
     for (const hf of historical) {
-      const threshold = parseMBDate(hf.before);
-      if (threshold && date < threshold) {
+      if (time < hf.threshold) {
         matched = hf.url;
       }
     }
@@ -3238,7 +3238,15 @@
         uuidFlagMap.set(c.uuid.toLowerCase(), c);
         codeFlagMap.set(c.code, c);
         if (c.historicalFlags && c.historicalFlags.length > 0) {
-          historicalFlagsMap.set(c.code, c.historicalFlags);
+          const parsed = c.historicalFlags
+            .map(hf => {
+              const threshold = parseMBDate(hf.before);
+              return threshold ? { before: hf.before, threshold: threshold.getTime(), url: hf.url } : null;
+            })
+            .filter(Boolean);
+          if (parsed.length > 0) {
+            historicalFlagsMap.set(c.code, parsed);
+          }
         }
       });
     }

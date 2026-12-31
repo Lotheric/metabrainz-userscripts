@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBrainz: High Quality Country Flags
 // @namespace    https://github.com/Lotheric/metabrainz-userscripts/
-// @version      2026-12-30.1403
+// @version      2026-12-31.1127
 // @description  Replaces MusicBrainz country flags with Wikimedia SVGs. Shows historical flags based on date.
 // @downloadURL  https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_High_Quality_Country_Flags.user.js
 // @updateURL    https://github.com/Lotheric/metabrainz-userscripts/raw/refs/heads/main/MusicBrainz_High_Quality_Country_Flags.user.js
@@ -658,10 +658,10 @@
     // historicalFlags are sorted newest-first (e.g. 1965, 1957, 1921).
     // We want the most specific (oldest) match: keep iterating and
     // remember the last entry whose threshold is still after our date.
+    const time = date.getTime();
     let matched = null;
     for (const hf of historical) {
-      const threshold = parseMBDate(hf.before);
-      if (threshold && date < threshold) {
+      if (time < hf.threshold) {
         matched = hf.url;
       }
     }
@@ -775,7 +775,15 @@
         flagDataMap.set(c.code, c.url);
         uuidToCodeMap.set(c.uuid.toLowerCase(), c.code);
         if (c.historicalFlags && c.historicalFlags.length > 0) {
-          historicalFlagsMap.set(c.code, c.historicalFlags);
+          const parsed = c.historicalFlags
+            .map(hf => {
+              const threshold = parseMBDate(hf.before);
+              return threshold ? { before: hf.before, threshold: threshold.getTime(), url: hf.url } : null;
+            })
+            .filter(Boolean);
+          if (parsed.length > 0) {
+            historicalFlagsMap.set(c.code, parsed);
+          }
         }
       });
     }
